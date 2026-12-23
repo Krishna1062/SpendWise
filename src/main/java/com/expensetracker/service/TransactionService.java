@@ -1,6 +1,9 @@
 package com.expensetracker.service;
 
 import com.expensetracker.enums.TransactionType;
+import com.expensetracker.exception.InsufficientBalanceException;
+import com.expensetracker.exception.InvalidTransactionException;
+import com.expensetracker.exception.TransactionNotFoundException;
 import com.expensetracker.model.Transaction;
 import com.expensetracker.repository.TransactionRepository;
 import org.springframework.stereotype.Service;
@@ -18,31 +21,35 @@ public class TransactionService {
         this.transactionRepository = transactionRepository;
     }
 
+    private void validateTransaction(Transaction transaction){
+        if(transaction == null) throw new InvalidTransactionException("Transaction is empty");
+        if(transaction.getType() == null) throw new InvalidTransactionException("Transaction type cannot be null");
+        if(transaction.getDate() == null) throw new InvalidTransactionException("Transaction date cannot be null");
+        if(transaction.getAmount() == null) throw new InvalidTransactionException("Transaction amount cannot be null");
+        if(transaction.getAmount().compareTo(BigDecimal.ZERO) <= 0) throw new InvalidTransactionException("Transaction amount should be greater than 0");
+    }
+
     public Transaction addTransaction(Transaction transaction){
-        if(transaction == null) return null;
-
-
+        validateTransaction(transaction);
         TransactionType type = transaction.getType();
 
         if(transaction.getId() != null){
-            return null;
+            throw new InvalidTransactionException("Transaction id will be generated automatically do not provide it");
         }
-
-        if(type == null || transaction.getDate() == null) return null;
 
 
         BigDecimal amount = transaction.getAmount();
-        if(amount == null) return null;
-        if(amount.compareTo(BigDecimal.ZERO) <= 0) return null;
         BigDecimal balance = getBalance();
-        if(type == TransactionType.EXPENSE && balance.compareTo(amount) < 0) return null;
+        if(type == TransactionType.EXPENSE && balance.compareTo(amount) < 0) throw new InsufficientBalanceException("Insufficient balance. Available balance is ₹ "+ balance +" and the requested expense is ₹ " + amount);
 
         return transactionRepository.save(transaction);
 
     }
 
-    public Optional<Transaction> getTransactionById(Long id){
-        return transactionRepository.findById(id);
+    public Transaction getTransactionById(Long id){
+        Optional<Transaction> transaction = transactionRepository.findById(id);
+        if(transaction.isEmpty()) throw new TransactionNotFoundException(id);
+        return transaction.get();
     }
 
     public List<Transaction> getAllTransactions(){
@@ -86,46 +93,46 @@ public class TransactionService {
     }
 
     public Transaction updateTransaction(Transaction transaction){
-        if(transaction == null) return null;
-        if(transaction.getId() == null) return null;
-        Optional<Transaction> t = getTransactionById(transaction.getId());
-        if(t.isEmpty()) return null;
+        validateTransaction(transaction);
+        if(transaction.getId() == null) throw new InvalidTransactionException("Transaction id is not provided");
+        Transaction existingTransaction = getTransactionById(transaction.getId());
 
         BigDecimal balance = getBalance();
         BigDecimal amount = transaction.getAmount();
 
-        if(transaction.getType() == null || transaction.getDate() == null
-                || transaction.getId() == null) return null;
-        if(amount == null) return null;
-        if(amount.compareTo(BigDecimal.ZERO) <= 0) return null;
 
-        if(t.get().getType() == TransactionType.INCOME && transaction.getType() == TransactionType.INCOME){
-            balance = balance.subtract(t.get().getAmount());
+
+        if(existingTransaction.getType() == TransactionType.INCOME &&
+                transaction.getType() == TransactionType.INCOME){
+            balance = balance.subtract(existingTransaction.getAmount());
             balance = balance.add(transaction.getAmount());
         }
 
-        if(t.get().getType() == TransactionType.INCOME && transaction.getType() == TransactionType.EXPENSE){
+        if(existingTransaction.getType() == TransactionType.INCOME &&
+                transaction.getType() == TransactionType.EXPENSE){
 
-            balance = balance.subtract(t.get().getAmount());
+            balance = balance.subtract(existingTransaction.getAmount());
             balance = balance.subtract(transaction.getAmount());
         }
 
-        if(t.get().getType() == TransactionType.EXPENSE && transaction.getType() == TransactionType.INCOME){
+        if(existingTransaction.getType() == TransactionType.EXPENSE
+                && transaction.getType() == TransactionType.INCOME){
 
-            balance = balance.add(t.get().getAmount());
+            balance = balance.add(existingTransaction.getAmount());
             balance = balance.add(transaction.getAmount());
         }
 
-        if(t.get().getType() == TransactionType.EXPENSE && transaction.getType() == TransactionType.EXPENSE){
+        if(existingTransaction.getType() == TransactionType.EXPENSE &&
+                transaction.getType() == TransactionType.EXPENSE){
 
-            balance = balance.add(t.get().getAmount());
+            balance = balance.add(existingTransaction.getAmount());
             balance = balance.subtract(transaction.getAmount());
         }
 
 
 
 
-        if(balance.compareTo(BigDecimal.ZERO) < 0) return null;
+        if(balance.compareTo(BigDecimal.ZERO) < 0) throw new InsufficientBalanceException("Updating this transaction would result in a negative balance of ₹ " +balance);
 
 
 
@@ -133,22 +140,20 @@ public class TransactionService {
         return transactionRepository.update(transaction);
     }
 
-    public boolean deleteTransaction(Long id){
-        Optional<Transaction> t = getTransactionById(id);
-        if(t.isEmpty()) return false;
+    public void deleteTransaction(Long id){
+        Transaction transaction = getTransactionById(id);
         BigDecimal balance = getBalance();
 
-        if(t.get().getType() == TransactionType.INCOME){
-            BigDecimal newBal = balance.subtract(t.get().getAmount());
-            if(newBal.compareTo(BigDecimal.ZERO) < 0) return false;
+        if(transaction.getType() == TransactionType.INCOME){
+            BigDecimal newBal = balance.subtract(transaction.getAmount());
+            if(newBal.compareTo(BigDecimal.ZERO) < 0) throw new InsufficientBalanceException("Deleting this income will make current balance negative");
         }
 
         transactionRepository.deleteById(id);
-        return true;
     }
 
     public List<Transaction> getTransactionsByType(TransactionType type){
-        if(type == null) return null;
+        if(type == null) throw new InvalidTransactionException("Transaction type is not specified");
 
         List<Transaction> transactions = getAllTransactions();
         transactions.removeIf(transaction -> transaction.getType() != type);
@@ -157,7 +162,7 @@ public class TransactionService {
     }
 
     public List<Transaction> getTransactionsByDate(LocalDate date){
-        if(date == null) return null;
+        if(date == null) throw new InvalidTransactionException("Transaction date is not specified");
         List<Transaction> transactions = getAllTransactions();
         transactions.removeIf(transaction -> !transaction.getDate().equals(date));
 

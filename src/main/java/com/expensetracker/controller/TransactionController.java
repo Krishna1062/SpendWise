@@ -1,6 +1,7 @@
 package com.expensetracker.controller;
 
 import com.expensetracker.enums.TransactionType;
+import com.expensetracker.exception.InvalidTransactionException;
 import com.expensetracker.model.Transaction;
 import com.expensetracker.service.TransactionService;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -26,46 +27,32 @@ public class TransactionController {
     @PostMapping
     public ResponseEntity<Transaction> createTransaction(@RequestBody Transaction transaction){
         Transaction t = transactionService.addTransaction(transaction);
-        if(t == null){
-            return ResponseEntity.badRequest().build();
-        }
         return ResponseEntity.status(HttpStatus.CREATED).body(t);
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<Transaction> getById(@PathVariable Long id){
+    public Transaction getById(@PathVariable Long id){
 
-        Optional<Transaction> t = transactionService.getTransactionById(id);
-
-        return ResponseEntity.of(t);
+        return transactionService.getTransactionById(id);
 
     }
 
     @PutMapping("/{id}")
-    public ResponseEntity<Transaction> updateById(@PathVariable Long id, @RequestBody Transaction transaction){
+    public Transaction updateById(@PathVariable Long id, @RequestBody Transaction transaction){
 
-        if(transaction.getId() == null){
-            transaction.setId(id);
-        }
-
+        if(transaction.getId() == null) transaction.setId(id);
         if(transaction.getId().equals(id)){
             Transaction t = transactionService.updateTransaction(transaction);
-            if(t == null) {
-                return ResponseEntity.badRequest().build();
-            }
-            return ResponseEntity.ok(t);
+            return t;
         }
+        throw new InvalidTransactionException("Id does not match");
 
-
-        return ResponseEntity.badRequest().build();
     }
 
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> deleteById(@PathVariable Long id){
-        boolean deleted = transactionService.deleteTransaction(id);
-        if(deleted) return ResponseEntity.noContent().build();
-
-        return ResponseEntity.badRequest().build();
+        transactionService.deleteTransaction(id);
+        return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/income")
