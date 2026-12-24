@@ -1,9 +1,13 @@
 package com.expensetracker.controller;
 
+import com.expensetracker.dto.TransactionRequest;
+import com.expensetracker.dto.TransactionResponse;
 import com.expensetracker.enums.TransactionType;
 import com.expensetracker.exception.InvalidTransactionException;
+import com.expensetracker.mapper.TransactionMapper;
 import com.expensetracker.model.Transaction;
 import com.expensetracker.service.TransactionService;
+import jakarta.validation.Valid;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -18,34 +22,35 @@ import java.util.Optional;
 @RestController
 @RequestMapping("/api/transactions")
 public class TransactionController {
-
+    private final TransactionMapper transactionMapper;
     private final TransactionService transactionService;
-    TransactionController(TransactionService transactionService){
+    TransactionController(TransactionService transactionService, TransactionMapper transactionMapper){
         this.transactionService = transactionService;
+        this.transactionMapper = transactionMapper;
     }
 
     @PostMapping
-    public ResponseEntity<Transaction> createTransaction(@RequestBody Transaction transaction){
-        Transaction t = transactionService.addTransaction(transaction);
-        return ResponseEntity.status(HttpStatus.CREATED).body(t);
+    public ResponseEntity<TransactionResponse> createTransaction(@Valid @RequestBody TransactionRequest request){
+        Transaction t = transactionService.addTransaction(transactionMapper.toModel(request));
+        TransactionResponse response = transactionMapper.toResponse(t);
+        return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
     @GetMapping("/{id}")
-    public Transaction getById(@PathVariable Long id){
+    public TransactionResponse getById(@PathVariable Long id){
 
-        return transactionService.getTransactionById(id);
+        Transaction transaction = transactionService.getTransactionById(id);
+
+        return transactionMapper.toResponse(transaction);
 
     }
 
     @PutMapping("/{id}")
-    public Transaction updateById(@PathVariable Long id, @RequestBody Transaction transaction){
-
-        if(transaction.getId() == null) transaction.setId(id);
-        if(transaction.getId().equals(id)){
-            Transaction t = transactionService.updateTransaction(transaction);
-            return t;
-        }
-        throw new InvalidTransactionException("Id does not match");
+    public TransactionResponse updateById(@PathVariable Long id, @Valid @RequestBody TransactionRequest request){
+        Transaction transaction = transactionMapper.toModel(request);
+        transaction.setId(id);
+        Transaction t = transactionService.updateTransaction(transaction);
+        return transactionMapper.toResponse(t);
 
     }
 
@@ -71,12 +76,13 @@ public class TransactionController {
     }
 
     @GetMapping()
-    public List<Transaction> getAll  (@RequestParam(required = false) TransactionType type,
+    public List<TransactionResponse> getAll  (@RequestParam(required = false) TransactionType type,
                                        @RequestParam(required = false)
                                        @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
                                        LocalDate date){
 
-        return transactionService.getFilteredTransactionsByTypeAndDate(type, date);
+        List<Transaction> allTransactions = transactionService.getFilteredTransactionsByTypeAndDate(type, date);
+        return transactionMapper.toResponseList(allTransactions);
     }
 
 
